@@ -43,6 +43,12 @@
     --tier2-bg: #e8edf1;
     --tier3: #8a8578;
     --tier3-bg: #eeece6;
+    --round-recruiter: #2f7a86;
+    --round-recruiter-bg: #dff0f2;
+    --round-manager: #7a5ea8;
+    --round-manager-bg: #ece5f4;
+    --round-technical: #a8642a;
+    --round-technical-bg: #f5e6d6;
 
     box-sizing: border-box;
     padding-top: env(safe-area-inset-top, 0px);
@@ -85,6 +91,12 @@
       --tier2-bg: #23303a;
       --tier3: #a8a190;
       --tier3-bg: #2a2820;
+      --round-recruiter: #8fd3dc;
+      --round-recruiter-bg: #1d3236;
+      --round-manager: #c9aee8;
+      --round-manager-bg: #2f2438;
+      --round-technical: #e8b07a;
+      --round-technical-bg: #3a2a1c;
     }
   }
   :root[data-theme="dark"] {
@@ -97,6 +109,8 @@
     --interview: #8fceac; --interview-bg: #1f3229; --offer: #8fdb9a; --offer-bg: #1c3220;
     --rejected: #e29a9a; --rejected-bg: #3a2222; --withdrawn: #b8b1a3; --withdrawn-bg: #2c2820;
     --tier1: #e2895f; --tier1-bg: #3a2a22; --tier2: #9db6c9; --tier2-bg: #23303a; --tier3: #a8a190; --tier3-bg: #2a2820;
+    --round-recruiter: #8fd3dc; --round-recruiter-bg: #1d3236; --round-manager: #c9aee8; --round-manager-bg: #2f2438;
+    --round-technical: #e8b07a; --round-technical-bg: #3a2a1c;
   }
 
   * { box-sizing: border-box; }
@@ -150,7 +164,8 @@
   tbody td { padding: 11px 8px; border-bottom: 1px solid var(--border); font-size: 14px; vertical-align: top; }
   tbody tr:last-child td { border-bottom: none; }
   tbody tr:hover { background: var(--surface-2); }
-  .company-cell { min-width: 170px; max-width: 280px; overflow-wrap: anywhere; }
+  .company-cell { min-width: 150px; max-width: 240px; overflow-wrap: anywhere; }
+  .role-cell { min-width: 160px; max-width: 260px; overflow-wrap: anywhere; }
   .company { font-weight: 600; }
   .role { color: var(--text-muted); font-size: 13px; margin-top: 1px; }
   .job-note { display: flex; align-items: baseline; gap: 5px; width: 180px; max-width: 100%; margin-top: 5px; padding: 0; border: none; border-radius: 3px; background: transparent; color: var(--text-muted); font-size: 12px; font-weight: 400; text-align: left; }
@@ -239,6 +254,8 @@
   .dash-empty { color: var(--text-muted); font-size: 13px; padding: 20px 0; text-align: center; }
   .priority-hint { font-size: 12px; color: var(--text-muted); margin-top: 3px; }
   select.priority-select { font-size: 12px; font-weight: 600; padding: 4px 8px; border: none; border-radius: 999px; cursor: pointer; }
+  select.round-select { font-size: 12px; font-weight: 600; padding: 4px 8px; border: none; border-radius: 999px; cursor: pointer; background: var(--withdrawn-bg); color: var(--withdrawn); }
+  select.round-select:disabled { opacity: .6; cursor: wait; }
   select.priority-select:disabled { opacity: .6; cursor: wait; }
   footer.note { text-align: center; color: var(--text-muted); font-size: 12px; margin-top: 24px; }
 
@@ -360,13 +377,14 @@
     <table id="tableList">
       <thead>
         <tr>
-          <th>Company / Role</th>
+          <th>Company</th>
+          <th>Role</th>
           <th>Region</th>
           <th>Job Type</th>
           <th>Priority</th>
           <th>Applied</th>
           <th>Status</th>
-          <th>Next action</th>
+          <th id="thNextAction">Next action</th>
           <th>Link</th>
           <th class="actions-cell" aria-label="Actions"></th>
         </tr>
@@ -458,6 +476,14 @@
           <option>Interview</option>
         </select>
       </div>
+    </div>
+    <div class="field" id="interviewStageField" hidden>
+      <label for="fInterviewStage">Interview round</label>
+      <select id="fInterviewStage">
+        <option>Recruiter</option>
+        <option>Manager</option>
+        <option>Technical</option>
+      </select>
     </div>
     <div class="field">
       <label for="fPriority">Priority</label>
@@ -556,9 +582,10 @@
     Withdrawn:  { color: "withdrawn" }
   };
   var STATUS_ORDER = ["Applied", "Screening", "Assessment", "Interview", "Offer", "Rejected", "Withdrawn"];
-  var PAGE_ORDER = ["overview", "applied", "inProgress", "offer", "rejected", "withdrawn"];
+  var PAGE_ORDER = ["overview", "interviews", "applied", "inProgress", "offer", "rejected", "withdrawn"];
   var PAGES = {
     overview:   { label: "📊 Overview",    statuses: null },
+    interviews: { label: "🎤 Interviews",  statuses: ["Interview", "Offer", "Rejected"], empty: "No interviews yet.", crossCut: true },
     applied:    { label: "📬 Applied",     statuses: ["Applied"],              empty: "No applications waiting on a reply." },
     inProgress: { label: "💬 In Progress", statuses: ["Screening", "Assessment", "Interview"], empty: "No screenings or interviews in progress." },
     offer:      { label: "🎉 Offer",       statuses: ["Offer"],                empty: "No offers yet \u2014 keep going." },
@@ -569,9 +596,13 @@
     var page = PAGES[key];
     page.match = function (a) { return !page.statuses || page.statuses.indexOf(a.status) !== -1; };
   });
+  // Interviews collects every job that got to the interview stage, whatever its status now.
+  PAGES.interviews.match = function (a) { return countsAsSent(a.status) && stageReached(a) >= 3; };
 
   // Rejection stage = how far the application got before the "no".
   var REJECT_STAGES = ["Resume", "Screening", "Assessment", "Interview"];
+  // Which interview round a job is at (or was rejected after).
+  var INTERVIEW_STAGES = ["Recruiter", "Manager", "Technical"];
   var STAGE_FROM_STATUS = { Applied: "Resume", Screening: "Screening", Assessment: "Assessment", Interview: "Interview" };
 
   var DEFAULT_DAILY_GOAL = 10; // applications to send each day, until the user sets their own
@@ -615,6 +646,7 @@
       date_applied: app.dateApplied || null,
       rejected_date: app.status === "Rejected" ? app.rejectedDate || null : null,
       rejected_stage: app.status === "Rejected" ? app.rejectedStage || null : null,
+      interview_stage: hasInterviewStage(app) ? app.interviewStage || null : null,
       next_action_date: app.nextActionDate || null,
       next_action: app.nextAction || "",
       link: app.link || "",
@@ -638,6 +670,7 @@
       dateApplied: row.date_applied || "",
       rejectedDate: row.rejected_date || "",
       rejectedStage: row.rejected_stage || "",
+      interviewStage: row.interview_stage || "",
       nextActionDate: row.next_action_date || "",
       nextAction: row.next_action || "",
       link: row.link || "",
@@ -1074,7 +1107,10 @@
 
   function getFiltered() {
     var list = state.apps.filter(function (a) { return matchesFilters(a, false); });
+    var pinActive = state.activePage === "interviews";
     list.sort(function (a, b) {
+      // On the Interviews tab, ongoing interviews stay on top whatever the sort order.
+      if (pinActive && (a.status === "Interview") !== (b.status === "Interview")) return a.status === "Interview" ? -1 : 1;
       if (state.sortBy === "dateAsc") return (a.dateApplied || "").localeCompare(b.dateApplied || "");
       if (state.sortBy === "company") return (a.company || "").localeCompare(b.company || "");
       if (state.sortBy === "nextAction") return (a.nextActionDate || "9999").localeCompare(b.nextActionDate || "9999");
@@ -1169,9 +1205,26 @@
     sel.value = current;
   }
 
+  // Interview round only applies at Interview, Offer, or a rejection at the interview stage.
+  function hasInterviewStage(a) {
+    return a.status === "Interview" || a.status === "Offer" ||
+      (a.status === "Rejected" && a.rejectedStage === "Interview");
+  }
+
+  function interviewStageLabel(a) {
+    return a.interviewStage ? a.interviewStage + " interview" : "Interview (round not set)";
+  }
+
   function rejectNoteHtml(a) {
+    // The Interviews tab has its own Round column, so the round isn't repeated here.
+    if (state.activePage === "interviews") {
+      return a.status === "Rejected" && a.rejectedDate ? '<div class="reject-note">' + fmtDate(a.rejectedDate) + '</div>' : "";
+    }
+    if (a.status === "Interview") return '<div class="reject-note">' + escapeHtml(interviewStageLabel(a)) + '</div>';
+    if (a.status === "Offer") return a.interviewStage ? '<div class="reject-note">after ' + escapeHtml(interviewStageLabel(a)) + '</div>' : "";
     if (a.status !== "Rejected") return "";
-    return '<div class="reject-note">at ' + escapeHtml(a.rejectedStage || "Resume") +
+    var at = a.rejectedStage === "Interview" && a.interviewStage ? interviewStageLabel(a) : (a.rejectedStage || "Resume");
+    return '<div class="reject-note">at ' + escapeHtml(at) +
       (a.rejectedDate ? " \u00b7 " + fmtDate(a.rejectedDate) : "") + '</div>';
   }
 
@@ -1182,7 +1235,20 @@
       updated.rejectedDate = todayIso();
       updated.rejectedStage = STAGE_FROM_STATUS[app.status] || "Resume";
     }
+    if (status === "Interview" && !app.interviewStage) updated.interviewStage = INTERVIEW_STAGES[0];
     return updated;
+  }
+
+  function roundCellHtml(a) {
+    var value = a.interviewStage || "";
+    var choices = INTERVIEW_STAGES.slice();
+    if (value && choices.indexOf(value) === -1) choices.push(value);
+    var color = INTERVIEW_STAGES.indexOf(value) !== -1 ? "round-" + value.toLowerCase() : "withdrawn";
+    return '<select class="round-select" data-id="' + a.id + '" aria-label="Interview round for ' + escapeHtml(a.company) + '" style="background:var(--' + color + '-bg);color:var(--' + color + ')">' +
+      (value ? "" : '<option value="" disabled selected>Choose round</option>') +
+      choices.map(function (r) {
+        return '<option value="' + escapeHtml(r) + '"' + (r === value ? ' selected' : '') + '>' + escapeHtml(r) + ' interview</option>';
+      }).join("") + '</select>';
   }
 
   function rowHtml(a, rowClass) {
@@ -1203,13 +1269,14 @@
       : "";
 
     return '<tr data-id="' + a.id + '"' + (rowClass ? ' class="' + rowClass + '"' : '') + '>' +
-      '<td class="company-cell"><div class="company">' + escapeHtml(a.company) + (a.industry ? ' <span class="muted">\u00b7 ' + escapeHtml(a.industry) + '</span>' : '') + '</div><div class="role">' + escapeHtml(a.role) + roleTagHtml(a) + '</div>' + noteHtml + '</td>' +
+      '<td class="company-cell"><div class="company">' + escapeHtml(a.company) + (a.industry ? ' <span class="muted">\u00b7 ' + escapeHtml(a.industry) + '</span>' : '') + '</div>' + noteHtml + '</td>' +
+      '<td class="role-cell">' + escapeHtml(a.role) + roleTagHtml(a) + '</td>' +
       '<td>' + escapeHtml(a.region) + '</td>' +
       '<td>' + (a.jobType ? escapeHtml(a.jobType) : '<span class="muted">\u2014</span>') + '</td>' +
       '<td class="nowrap">' + prioritySelect(a) + '</td>' +
       '<td class="nowrap">' + fmtDate(a.dateApplied) + '</td>' +
       '<td><select class="status-select" style="background:var(--' + meta.color + '-bg);color:var(--' + meta.color + ')" data-id="' + a.id + '">' + statusOptions + '</select>' + rejectNoteHtml(a) + '</td>' +
-      '<td>' + nextAction + '</td>' +
+      '<td>' + (state.activePage === "interviews" ? roundCellHtml(a) : nextAction) + '</td>' +
       '<td class="nowrap">' + linkCell + '</td>' +
       '<td class="actions-cell nowrap"><div class="row-actions">' +
         '<button class="btn-ghost" data-edit="' + a.id + '" title="Edit" type="button">\u270e</button>' +
@@ -1241,6 +1308,26 @@
           app.priority = previous;
           console.error("Priority save failed", error);
           alert("Could not save the priority. Please try again.");
+        } finally {
+          renderTable();
+        }
+      });
+    });
+    Array.prototype.forEach.call(tbody.querySelectorAll(".round-select"), function (sel) {
+      sel.addEventListener("change", async function () {
+        var app = state.apps.find(function (a) { return a.id === sel.getAttribute("data-id"); });
+        if (!app) return;
+        var previous = app.interviewStage;
+        var round = sel.value;
+        sel.disabled = true;
+        try {
+          var res = await sb.from(TABLE).update({ interview_stage: round || null }).eq("id", app.id).select("id").single();
+          if (res.error) throw res.error;
+          app.interviewStage = round;
+        } catch (error) {
+          app.interviewStage = previous;
+          console.error("Interview round save failed", error);
+          alert("Could not save the interview round. Please try again.");
         } finally {
           renderTable();
         }
@@ -1295,6 +1382,7 @@
     document.getElementById("pageList").style.display = isOverview ? "none" : "";
     if (isOverview) return;
     document.getElementById("sortBy").value = state.sortBy;
+    document.getElementById("thNextAction").textContent = state.activePage === "interviews" ? "Round" : "Next action";
     renderStatusFilter();
 
     var list = getFiltered();
@@ -1486,7 +1574,7 @@
     Array.prototype.forEach.call(document.querySelectorAll("#byStatus [data-status]"), function (btn) {
       btn.addEventListener("click", function () {
         var status = btn.getAttribute("data-status");
-        state.activePage = PAGE_ORDER.find(function (key) { return PAGES[key].statuses && PAGES[key].statuses.indexOf(status) !== -1; });
+        state.activePage = PAGE_ORDER.find(function (key) { return PAGES[key].statuses && !PAGES[key].crossCut && PAGES[key].statuses.indexOf(status) !== -1; });
         state.filterStatus = PAGES[state.activePage].statuses.length > 1 ? status : "";
         renderAll();
       });
@@ -1535,13 +1623,17 @@
   }
 
   function syncRejectedFields() {
-    var rejected = document.getElementById("fStatus").value === "Rejected";
+    var status = document.getElementById("fStatus").value;
+    var rejected = status === "Rejected";
     document.getElementById("rejectedFields").hidden = !rejected;
     var dateEl = document.getElementById("fRejectedDate");
     if (rejected && state.modalOrigStatus !== "Rejected" && !dateEl.value) {
       dateEl.value = todayIso();
       document.getElementById("fRejectedStage").value = STAGE_FROM_STATUS[state.modalOrigStatus] || "Resume";
     }
+    document.getElementById("interviewStageField").hidden = !hasInterviewStage({
+      status: status, rejectedStage: document.getElementById("fRejectedStage").value
+    });
   }
 
   function openModal(id) {
@@ -1565,6 +1657,7 @@
     state.modalOrigStatus = app ? app.status : "Applied";
     document.getElementById("fRejectedDate").value = app ? (app.rejectedDate || "") : "";
     document.getElementById("fRejectedStage").value = app && app.rejectedStage || "Resume";
+    document.getElementById("fInterviewStage").value = app && app.interviewStage || INTERVIEW_STAGES[0];
     syncRejectedFields();
     document.getElementById("fNextActionDate").value = app ? (app.nextActionDate || "") : "";
     document.getElementById("fNextAction").value = app ? (app.nextAction || "") : "";
@@ -1697,6 +1790,7 @@
       dateApplied: document.getElementById("fDateApplied").value,
       rejectedDate: document.getElementById("fRejectedDate").value,
       rejectedStage: document.getElementById("fRejectedStage").value,
+      interviewStage: document.getElementById("fInterviewStage").value,
       nextActionDate: document.getElementById("fNextActionDate").value,
       nextAction: document.getElementById("fNextAction").value.trim(),
       link: document.getElementById("fLink").value.trim(),
@@ -1717,7 +1811,7 @@
   }
 
   function toCsv() {
-    var cols = ["company", "role", "industry", "region", "jobType", "status", "priority", "dateApplied", "rejectedDate", "rejectedStage", "nextActionDate", "nextAction", "link", "source", "category", "contact", "notes"];
+    var cols = ["company", "role", "industry", "region", "jobType", "status", "priority", "dateApplied", "rejectedDate", "rejectedStage", "interviewStage", "nextActionDate", "nextAction", "link", "source", "category", "contact", "notes"];
     var header = cols.join(",");
     var rows = state.apps.map(function (a) {
       return cols.map(function (c) {
@@ -1762,7 +1856,7 @@
     if (rows.length === 0) return [];
 
     var header = rows[0].map(function (h) { return h.trim(); });
-    var expected = ["company", "role", "industry", "region", "jobType", "status", "priority", "dateApplied", "rejectedDate", "rejectedStage", "nextActionDate", "nextAction", "link", "source", "category", "contact", "notes"];
+    var expected = ["company", "role", "industry", "region", "jobType", "status", "priority", "dateApplied", "rejectedDate", "rejectedStage", "interviewStage", "nextActionDate", "nextAction", "link", "source", "category", "contact", "notes"];
     var idx = {};
     expected.forEach(function (key) {
       var pos = header.indexOf(key);
@@ -1834,6 +1928,7 @@
     document.getElementById("fRole").addEventListener("input", updatePriorityHint);
     document.getElementById("fRole").addEventListener("input", function () { updateCategoryOptions(); });
     document.getElementById("fStatus").addEventListener("change", syncRejectedFields);
+    document.getElementById("fRejectedStage").addEventListener("change", syncRejectedFields);
     document.getElementById("fLink").addEventListener("input", updateSourceHint);
     document.getElementById("fLink").addEventListener("input", autofillFromLink);
     document.getElementById("fSource").addEventListener("change", function () {

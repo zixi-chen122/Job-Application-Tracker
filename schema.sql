@@ -20,6 +20,7 @@ create table public.applications (
   date_applied date,
   rejected_date date,
   rejected_stage text,
+  interview_stage text,
   next_action_date date,
   next_action text,
   link text,
